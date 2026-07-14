@@ -2,7 +2,7 @@
 
 Автономный репозиторий приложения **To-Do List**: **Laravel 13 API** + **Nuxt 3** (Vue 3) + **nginx** + **Redis** + **внутренний MySQL**. Авторизация — **Laravel Sanctum** (cookie + CSRF).
 
-После `docker compose up` UI: [http://listtodo.localhost:8080](http://listtodo.localhost:8080) — без ручной настройки БД и без создания пользователей.
+После `docker compose up` UI: [http://listtodo.localhost:8180](http://listtodo.localhost:8180) — без ручной настройки БД и без создания пользователей.
 
 | Документ | Назначение |
 |---|---|
@@ -10,7 +10,7 @@
 | [scripts/sync-from-parent.sh](scripts/sync-from-parent.sh) | Подтянуть `service-g/` из монорепо |
 | [scripts/sync-to-parent.md](scripts/sync-to-parent.md) | Обратный sync в exampleProjectSail |
 
-Порты: gateway **8080**, Laravel **8088**, Nuxt **3000**. MySQL наружу не публикуется (только сеть compose).
+Порты (не пересекаются с монорепо): gateway **8180**, Laravel **8188**, Nuxt **3100**. Заданы дефолтами в `docker-compose.yml` и в `.env.example` (`GATEWAY_PORT` / `APP_PORT` / `NUXT_PORT`). MySQL наружу не публикуется.
 
 ### DEMO-вход (сразу после compose up)
 
@@ -36,9 +36,9 @@ cd service-g-standalone
 docker compose up --build
 ```
 
-Entrypoint сам дождётся MySQL, применит миграции и при `DEMO_SEED=true` засеет пользователей. Откройте [http://listtodo.localhost:8080](http://listtodo.localhost:8080) и войдите как `admin@example.com` / `password`.
+Entrypoint сам дождётся MySQL, применит миграции и при `DEMO_SEED=true` засеет пользователей. Откройте [http://listtodo.localhost:8180](http://listtodo.localhost:8180) и войдите как `admin@example.com` / `password`.
 
-Шаблон окружения: [`.env.example`](.env.example) (публичные DEMO-дефолты). Compose подхватывает его через `env_file`; отдельный `.env` для первого запуска не обязателен.
+Шаблон окружения: [`.env.example`](.env.example) (публичные DEMO-дефолты, включая порты). Compose подхватывает его через `env_file`; отдельный `.env` для первого запуска не обязателен — порты уже в дефолтах `docker-compose.yml`.
 
 Остановка: `docker compose down`. Данные MySQL — в volume `service-g-mysql-data`.
 
@@ -82,12 +82,12 @@ Entrypoint сам дождётся MySQL, применит миграции и �
 
 ```mermaid
 flowchart LR
-  subgraph gateway [nginx listtodo.localhost:8080]
+  subgraph gateway [nginx listtodo.localhost:8180]
     NuxtRoutes["/ → Nuxt 3"]
     ApiRoutes["/api/* /sanctum/* → Laravel"]
   end
-  Laravel["app :8088"]
-  Nuxt["nuxt :3000"]
+  Laravel["app :8188"]
+  Nuxt["nuxt :3100"]
   MySQL["mysql :3306 service_g_db"]
   Redis["redis"]
   NuxtRoutes --> Nuxt
@@ -97,7 +97,7 @@ flowchart LR
   Laravel --> Redis
 ```
 
-Один origin `listtodo.localhost:8080` — Sanctum cookies без CORS-прокси: nginx (`nginx/nginx.conf`) направляет `/` в Nuxt, `/api/` и `/sanctum/` — в Laravel.
+Один origin `listtodo.localhost:8180` — Sanctum cookies без CORS-прокси: nginx (`nginx/nginx.conf`) направляет `/` в Nuxt, `/api/` и `/sanctum/` — в Laravel.
 
 ### Sanctum flow в Nuxt
 
@@ -111,18 +111,18 @@ flowchart LR
 
 | Путь | Куда | Авторизация |
 |---|---|---|
-| `http://listtodo.localhost:8080/` | Nuxt UI (через gateway) | Sanctum (cookie) |
-| `http://listtodo.localhost:8080/tasks` | Список задач (Nuxt) | `auth` middleware |
-| `http://listtodo.localhost:8080/api/*` | Laravel API | по эндпоинту |
-| `http://listtodo.localhost:8080/sanctum/*` | Laravel Sanctum | публичный (CSRF cookie) |
-| `http://listtodo.localhost:8080/api/docs/openapi.yaml` | OpenAPI-спецификация | публичный |
-| `http://localhost:8088/` | Laravel API напрямую (JSON info) | — |
-| `http://localhost:8088/login` | Тестовая HTML-форма входа (Blade, без Nuxt) | публичный |
-| `http://localhost:8088/register` | Тестовая HTML-форма регистрации (Blade) | публичный |
-| `http://localhost:8088/up` | Health check | публичный |
-| `http://localhost:3000/` | Nuxt напрямую (без same-origin API) | для отладки UI |
+| `http://listtodo.localhost:8180/` | Nuxt UI (через gateway) | Sanctum (cookie) |
+| `http://listtodo.localhost:8180/tasks` | Список задач (Nuxt) | `auth` middleware |
+| `http://listtodo.localhost:8180/api/*` | Laravel API | по эндпоинту |
+| `http://listtodo.localhost:8180/sanctum/*` | Laravel Sanctum | публичный (CSRF cookie) |
+| `http://listtodo.localhost:8180/api/docs/openapi.yaml` | OpenAPI-спецификация | публичный |
+| `http://localhost:8188/` | Laravel API напрямую (JSON info) | — |
+| `http://localhost:8188/login` | Тестовая HTML-форма входа (Blade, без Nuxt) | публичный |
+| `http://localhost:8188/register` | Тестовая HTML-форма регистрации (Blade) | публичный |
+| `http://localhost:8188/up` | Health check | публичный |
+| `http://localhost:3100/` | Nuxt напрямую (без same-origin API) | для отладки UI |
 
-Для полного сценария auth + API используйте **gateway** (`listtodo.localhost:8080`), а не прямой порт Nuxt `:3000`.
+Для полного сценария auth + API используйте **gateway** (`listtodo.localhost:8180`), а не прямой порт Nuxt `:3100`.
 
 ### Nuxt-страницы
 
@@ -169,7 +169,7 @@ docker compose exec nuxt npm run build
 
 Исходники Nuxt: `nuxt-app/`. `NUXT_PUBLIC_API_BASE` пустой — same-origin `/api` через gateway.
 
-Отладка API без Nuxt: [http://localhost:8088/login](http://localhost:8088/login).
+Отладка API без Nuxt: [http://localhost:8188/login](http://localhost:8188/login).
 
 #### Laravel API — Unit-тесты
 
@@ -270,7 +270,7 @@ docker compose exec nuxt npm run build
 **Просмотр через HTTP:**
 
 ```text
-http://listtodo.localhost:8080/api/docs/openapi.yaml
+http://listtodo.localhost:8180/api/docs/openapi.yaml
 ```
 
 **Swagger UI:** откройте [editor.swagger.io](https://editor.swagger.io/) или https://jdegre.github.io/editor/ , меню **File → Import URL** и укажите URL выше (или импортируйте локальный файл).
@@ -298,7 +298,7 @@ GET /sanctum/csrf-cookie
 | Центральный вход + микросервисы | `main-app` → gateway → `service-a` / `service-b` / `service-c` | **Passport (JWT)** в заголовке `Authorization: Bearer …`; nginx делает `auth_request` к `/api/auth/verify`, сервисы получают `X-User-Id` |
 | Автономное SPA на своём домене | `service-d`, **service-g** | **Sanctum** (session cookie + CSRF) на том же origin, без `auth_request` на gateway |
 
-**service-g** — отдельное приложение со **своей** БД пользователей (`service_g_db`), фронтенд (Nuxt) и API (Laravel) отдаются с **одного origin** (`listtodo.localhost:8080`). Для такой схемы Sanctum — рекомендуемый и наименее затратный вариант в Laravel.
+**service-g** — отдельное приложение со **своей** БД пользователей (`service_g_db`), фронтенд (Nuxt) и API (Laravel) отдаются с **одного origin** (`listtodo.localhost:8180`). Для такой схемы Sanctum — рекомендуемый и наименее затратный вариант в Laravel.
 
 **Почему Sanctum**
 
@@ -330,14 +330,14 @@ GET /sanctum/csrf-cookie
 ```bash
 curl -c cookies.txt -b cookies.txt \
   -H "Accept: application/json" \
-  -H "Origin: http://listtodo.localhost:8080" \
-  http://listtodo.localhost:8080/sanctum/csrf-cookie
+  -H "Origin: http://listtodo.localhost:8180" \
+  http://listtodo.localhost:8180/sanctum/csrf-cookie
 
 curl -c cookies.txt -b cookies.txt \
   -H "Accept: application/json" \
   -H "Content-Type: application/json" \
-  -H "Origin: http://listtodo.localhost:8080" \
-  -X POST http://listtodo.localhost:8080/api/auth/login \
+  -H "Origin: http://listtodo.localhost:8180" \
+  -X POST http://listtodo.localhost:8180/api/auth/login \
   -d '{"email":"user@example.com","password":"password"}'
 ```
 
@@ -474,7 +474,7 @@ REST: `Route::apiResource('tasks', TaskController::class)` за middleware `auth
 │   ├── docker-entrypoint.sh      # npm ci / npm run dev
 │   └── test/nuxt/                # Vitest
 ├── resources/views/
-│   └── test-login.blade.php      # тестовые формы /login, /register на :8088
+│   └── test-login.blade.php      # тестовые формы /login, /register на :8188
 ├── routes/
 │   ├── api.php
 │   └── web.php
@@ -492,7 +492,7 @@ REST: `Route::apiResource('tasks', TaskController::class)` за middleware `auth
 
 ### Инфраструктура и запуск
 
-- [x] `docker compose up --build` — UI на `listtodo.localhost:8080` без ручной настройки БД
+- [x] `docker compose up --build` — UI на `listtodo.localhost:8180` без ручной настройки БД
 - [x] Entrypoint `app`: wait MySQL, `composer install`, `key:generate`, `migrate --force`, DEMO seed
 - [x] DEMO-пользователи `admin@example.com` / `user@example.com` (пароль `password`) сразу после up
 
@@ -527,7 +527,7 @@ REST: `Route::apiResource('tasks', TaskController::class)` за middleware `auth
 - [ ] Вход как `user@example.com` — не видны чужие задачи, нет edit/delete на них
 - [ ] Вход как `admin@example.com` — видны все задачи, `owner_name` в списке; на чужих задачах кнопки «Изменить»/«Удалить» disabled
 - [ ] Поиск и фильтры отражаются в URL (`?search=&status=&sort=&page=`)
-- [ ] Swagger UI импортирует `http://listtodo.localhost:8080/api/docs/openapi.yaml`
+- [ ] Swagger UI импортирует `http://listtodo.localhost:8180/api/docs/openapi.yaml`
 
 ---
 

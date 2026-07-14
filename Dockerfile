@@ -18,9 +18,15 @@ WORKDIR /var/www/html
 
 COPY composer.json composer.lock ./
 
+# Локальный/демо-стек по умолчанию ставит require-dev (phpunit → `php artisan test`).
+# Production-сборка: docker compose build --build-arg COMPOSER_DEV=0
+ARG COMPOSER_DEV=1
+
 # Без --prefer-dist: при HTTP 400 на codeload.github.com Composer может клонировать из git.
-RUN for attempt in 1 2 3; do \
-      composer install --no-interaction --optimize-autoloader --no-progress --no-scripts --no-dev \
+RUN COMPOSER_FLAGS="--no-interaction --optimize-autoloader --no-progress --no-scripts"; \
+    if [ "$COMPOSER_DEV" = "0" ]; then COMPOSER_FLAGS="$COMPOSER_FLAGS --no-dev"; fi; \
+    for attempt in 1 2 3; do \
+      composer install $COMPOSER_FLAGS \
       && break; \
       if [ "$attempt" = 3 ]; then exit 1; fi; \
       sleep 10; \

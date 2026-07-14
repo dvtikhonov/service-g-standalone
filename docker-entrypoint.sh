@@ -7,8 +7,12 @@ touch storage/logs/laravel.log
 
 chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
 
+# Полный composer install, если vendor нет или (не production) нет phpunit после --no-dev образа.
 if [ ! -f vendor/autoload.php ]; then
     echo "vendor/autoload.php not found — running composer install..."
+    composer install --no-interaction --optimize-autoloader --no-progress
+elif [ "${APP_ENV:-local}" != "production" ] && [ ! -f vendor/bin/phpunit ]; then
+    echo "phpunit missing (require-dev) — running composer install for APP_ENV=${APP_ENV}..."
     composer install --no-interaction --optimize-autoloader --no-progress
 fi
 

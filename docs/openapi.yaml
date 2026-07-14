@@ -5,7 +5,7 @@ info:
     REST API для приложения To-Do List (Laravel 13 + Sanctum).
 
     **Авторизация:** Sanctum SPA (session cookie), не Bearer token.
-    Клиент и API должны быть на одном origin (например `http://listtodo.localhost:8080` через nginx-gateway).
+    Клиент и API должны быть на одном origin (например `http://listtodo.localhost:8180` через nginx-gateway).
 
     **CSRF:** перед `POST`, `PUT`, `PATCH`, `DELETE` выполните `GET /sanctum/csrf-cookie`,
     затем передавайте заголовок `X-XSRF-TOKEN` (значение из cookie `XSRF-TOKEN`, URL-decoded).
@@ -15,17 +15,19 @@ info:
     **Вход:** после 5 неудачных попыток login блокируется rate limiter (ответ `422`, ошибка в `errors.email`).
 
     **Создание задачи:** поле `due_date` обязательно (`required`, не раньше сегодня).
+
+    **Порты compose:** gateway `8180`, Laravel `8188`, Nuxt `3100` (см. `docker-compose.yml`).
   version: 1.0.0
   contact:
     name: service-g
 servers:
-  - url: http://listtodo.localhost:8080/api
+  - url: http://listtodo.localhost:8180/api
     description: Gateway API (рекомендуется для Sanctum)
-  - url: http://localhost:8088/api
+  - url: http://localhost:8188/api
     description: Laravel API напрямую (отладка)
-  - url: http://listtodo.localhost:8080
+  - url: http://listtodo.localhost:8180
     description: Gateway без префикса /api (Sanctum CSRF)
-  - url: http://localhost:8088
+  - url: http://localhost:8188
     description: Laravel напрямую (health, service info, тестовые HTML-страницы)
 
 tags:
@@ -41,9 +43,9 @@ tags:
 paths:
   /sanctum/csrf-cookie:
     servers:
-      - url: http://listtodo.localhost:8080
+      - url: http://listtodo.localhost:8180
         description: Gateway (рекомендуется)
-      - url: http://localhost:8088
+      - url: http://localhost:8188
         description: Laravel напрямую
     get:
       tags: [Service]
@@ -59,7 +61,7 @@ paths:
 
   /up:
     servers:
-      - url: http://localhost:8088
+      - url: http://localhost:8188
         description: Laravel напрямую
     get:
       tags: [Service]
@@ -71,7 +73,7 @@ paths:
 
   /:
     servers:
-      - url: http://localhost:8088
+      - url: http://localhost:8188
         description: Laravel напрямую
     get:
       tags: [Service]
@@ -89,6 +91,7 @@ paths:
     get:
       tags: [Docs]
       summary: OpenAPI-спецификация (этот файл)
+      description: Публичный маршрут `GET /api/docs/openapi.yaml` (`routes/api.php`).
       operationId: getOpenApiSpec
       responses:
         '200':
@@ -97,6 +100,12 @@ paths:
             application/yaml:
               schema:
                 type: string
+        '404':
+          description: Файл `docs/openapi.yaml` отсутствует на сервере
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
 
   /auth/register:
     post:
@@ -270,7 +279,11 @@ paths:
 
     put:
       tags: [Tasks]
-      summary: Полное обновление задачи
+      summary: Обновление задачи (PUT)
+      description: |
+        Тот же обработчик, что и `PATCH`: обновляются только явно переданные поля (`sometimes`).
+        Если передан `due_date`, он обязателен и не раньше сегодня.
+        Редактировать может только владелец задачи (в т.ч. admin — только свои).
       operationId: updateTaskPut
       security:
         - sanctumCookie: []
@@ -298,10 +311,11 @@ paths:
 
     patch:
       tags: [Tasks]
-      summary: Частичное обновление задачи
+      summary: Частичное обновление задачи (PATCH)
       description: |
         Обновляются только явно переданные поля (`sometimes`).
-        Если передан `due_date`, он обязателен и не может быть пустым.
+        Если передан `due_date`, он обязателен и не раньше сегодня.
+        Редактировать может только владелец задачи (в т.ч. admin — только свои).
       operationId: updateTaskPatch
       security:
         - sanctumCookie: []
@@ -330,12 +344,14 @@ paths:
     delete:
       tags: [Tasks]
       summary: Удаление задачи
+      description: |
+        Удалить может только владелец задачи (в т.ч. admin — только свои).
       operationId: deleteTask
       security:
         - sanctumCookie: []
       responses:
         '204':
-          description: Задача удалена
+          description: Задача удалена (тело пустое)
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -433,6 +449,8 @@ components:
     User:
       type: object
       required: [id, name, email, role]
+      description: |
+        Ответ `UserDto` — без пароля и прочих чувствительных полей.
       properties:
         id:
           type: integer
@@ -518,13 +536,17 @@ components:
           format: int64
         owner_name:
           type: string
-          description: Имя владельца задачи (только для роли admin)
+          description: |
+            Имя владельца. Присутствует только для `admin`, когда владелец подгружен
+            (`TaskDto`: поле не отдаётся, если `null`).
         created_at:
           type: string
           format: date-time
+          description: ISO-8601 (`toIso8601String`)
         updated_at:
           type: string
           format: date-time
+          description: ISO-8601 (`toIso8601String`)
 
     TaskResponse:
       type: object
@@ -578,7 +600,9 @@ components:
 
     UpdateTaskRequest:
       type: object
-      description: Частичное обновление — передавайте только изменяемые поля.
+      description: |
+        Частичное обновление (`UpdateTaskRequest` / `UpdateTaskDto`) — передавайте только изменяемые поля.
+        Правила: `sometimes` + `required` для переданных `title`/`due_date`; `description` может быть `null`.
       properties:
         title:
           type: string
@@ -637,16 +661,16 @@ components:
           example: /api/docs/openapi.yaml
         login_page:
           type: string
-          description: Страница входа на фронтенде
+          description: Страница входа на фронтенде (`FRONTEND_URL/login`)
         register_page:
           type: string
-          description: Страница регистрации на фронтенде
+          description: Страница регистрации на фронтенде (`FRONTEND_URL/register`)
         test_login_page:
           type: string
-          description: Тестовая Blade-страница входа (localhost:8088)
+          description: Тестовая Blade-страница входа (localhost:8188)
         test_register_page:
           type: string
-          description: Тестовая Blade-страница регистрации (localhost:8088)
+          description: Тестовая Blade-страница регистрации (localhost:8188)
 
     ValidationError:
       type: object

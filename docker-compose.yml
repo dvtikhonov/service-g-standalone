@@ -1,5 +1,7 @@
 # Автономный стек service-g-standalone (DEMO): Laravel + Nuxt + nginx + redis + MySQL.
-# После `docker compose up` UI: http://listtodo.localhost:8080
+# Порты по умолчанию не пересекаются с монорепо exampleProjectSail (8080/8088/3000):
+#   gateway 8180, Laravel 8188, Nuxt 3100.
+# После `docker compose up` UI: http://listtodo.localhost:8180
 
 services:
   mysql:
@@ -33,16 +35,19 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # 1 = с phpunit (локальные тесты). 0 = production без require-dev.
+        COMPOSER_DEV: "${COMPOSER_DEV:-1}"
     ports:
-      - "${APP_PORT:-8088}:8000"
+      - "${APP_PORT:-8188}:8000"
     env_file:
       - .env.example
     environment:
       APP_ENV: local
       APP_DEBUG: "true"
       APP_KEY: base64:2fl+KTv7qLNQYMkzlXlR5dkDh5H2uVjVzqKqJmZxYxE=
-      APP_URL: http://listtodo.localhost:8080
-      FRONTEND_URL: http://listtodo.localhost:8080
+      APP_URL: http://listtodo.localhost:8180
+      FRONTEND_URL: http://listtodo.localhost:8180
       CACHE_STORE: file
       DB_CONNECTION: mysql
       DB_HOST: mysql
@@ -54,8 +59,8 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       DEMO_SEED: "true"
-      SANCTUM_STATEFUL_DOMAINS: localhost:3000,localhost:8088,listtodo.localhost,listtodo.localhost:8080,__SANCTUM_CURRENT_REQUEST_HOST__
-      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://listtodo.localhost:8080,http://listtodo.localhost
+      SANCTUM_STATEFUL_DOMAINS: localhost:3100,localhost:8188,listtodo.localhost,listtodo.localhost:8180,__SANCTUM_CURRENT_REQUEST_HOST__
+      CORS_ALLOWED_ORIGINS: http://localhost:3100,http://listtodo.localhost:8180,http://listtodo.localhost
     volumes:
       - ./app:/var/www/html/app
       - ./routes:/var/www/html/routes
@@ -84,7 +89,7 @@ services:
       context: ./nuxt-app
       dockerfile: Dockerfile
     ports:
-      - "${NUXT_PORT:-3000}:3000"
+      - "${NUXT_PORT:-3100}:3000"
     environment:
       NUXT_PUBLIC_API_BASE: ""
     volumes:
@@ -100,7 +105,7 @@ services:
       context: ./nginx
       dockerfile: Dockerfile
     ports:
-      - "${GATEWAY_PORT:-8080}:80"
+      - "${GATEWAY_PORT:-8180}:80"
     extra_hosts:
       - "listtodo.localhost:host-gateway"
     networks:
