@@ -1,0 +1,118 @@
+# Автономный стек service-g-standalone (DEMO): Laravel + Nuxt + nginx + redis + MySQL.
+# После `docker compose up` UI: http://listtodo.localhost:8080
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: secret
+      MYSQL_DATABASE: service_g_db
+      MYSQL_USER: service_g
+      MYSQL_PASSWORD: secret
+    volumes:
+      - service-g-mysql-data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-psecret"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks:
+      - internal
+    # Порт наружу по желанию только на loopback: раскомментируйте при отладке с хоста.
+    # ports:
+    #   - "127.0.0.1:3307:3306"
+
+  redis:
+    image: redis:alpine
+    networks:
+      - internal
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${APP_PORT:-8088}:8000"
+    env_file:
+      - .env.example
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_KEY: base64:2fl+KTv7qLNQYMkzlXlR5dkDh5H2uVjVzqKqJmZxYxE=
+      APP_URL: http://listtodo.localhost:8080
+      FRONTEND_URL: http://listtodo.localhost:8080
+      CACHE_STORE: file
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: service_g_db
+      DB_USERNAME: root
+      DB_PASSWORD: secret
+      DB_TEST_DATABASE: service_g_db_testing
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      DEMO_SEED: "true"
+      SANCTUM_STATEFUL_DOMAINS: localhost:3000,localhost:8088,listtodo.localhost,listtodo.localhost:8080,__SANCTUM_CURRENT_REQUEST_HOST__
+      CORS_ALLOWED_ORIGINS: http://localhost:3000,http://listtodo.localhost:8080,http://listtodo.localhost
+    volumes:
+      - ./app:/var/www/html/app
+      - ./routes:/var/www/html/routes
+      - ./resources:/var/www/html/resources
+      - ./config:/var/www/html/config
+      - ./database:/var/www/html/database
+      - ./docs:/var/www/html/docs
+      - ./tests:/var/www/html/tests
+      - ./bootstrap:/var/www/html/bootstrap
+      - ./public:/var/www/html/public
+      - ./phpunit.xml:/var/www/html/phpunit.xml:ro
+      - ./storage:/var/www/html/storage
+      - ./composer.json:/var/www/html/composer.json
+      - ./composer.lock:/var/www/html/composer.lock
+      - ./.env.testing:/var/www/html/.env.testing:ro
+    networks:
+      - internal
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  nuxt:
+    build:
+      context: ./nuxt-app
+      dockerfile: Dockerfile
+    ports:
+      - "${NUXT_PORT:-3000}:3000"
+    environment:
+      NUXT_PUBLIC_API_BASE: ""
+    volumes:
+      - ./nuxt-app:/app
+      - nuxt-node-modules:/app/node_modules
+    networks:
+      - internal
+    depends_on:
+      - app
+
+  gateway:
+    build:
+      context: ./nginx
+      dockerfile: Dockerfile
+    ports:
+      - "${GATEWAY_PORT:-8080}:80"
+    extra_hosts:
+      - "listtodo.localhost:host-gateway"
+    networks:
+      - internal
+    depends_on:
+      - app
+      - nuxt
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  service-g-mysql-data:
+  nuxt-node-modules:

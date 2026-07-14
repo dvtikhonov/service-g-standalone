@@ -1,4 +1,4 @@
-# service-g/nuxt-app/Dockerfile — build context: service-g/nuxt-app
+# nuxt-app/Dockerfile — build context: ./nuxt-app
 FROM node:22-alpine
 
 WORKDIR /app

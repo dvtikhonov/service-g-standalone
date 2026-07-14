@@ -1,4 +1,4 @@
-# service-g/Dockerfile — build context: корень репозитория (см. docker-compose.yml)
+# Dockerfile — build context: корень service-g-standalone
 FROM php:8.4-fpm
 
 RUN apt-get update && apt-get install -y \
@@ -16,7 +16,7 @@ COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
 WORKDIR /var/www/html
 
-COPY service-g/composer.json service-g/composer.lock ./
+COPY composer.json composer.lock ./
 
 # Без --prefer-dist: при HTTP 400 на codeload.github.com Composer может клонировать из git.
 RUN for attempt in 1 2 3; do \
@@ -26,14 +26,14 @@ RUN for attempt in 1 2 3; do \
       sleep 10; \
     done
 
-COPY service-g .
+COPY . .
 
 RUN mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views bootstrap/cache \
     && chown -R www-data:www-data storage bootstrap/cache
 
 RUN composer run-script post-autoload-dump
 
-COPY service-g/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 EXPOSE 8000

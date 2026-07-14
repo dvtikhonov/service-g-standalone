@@ -1,5 +1,9 @@
-#vendor/
+vendor/
 .env
 .git/
 storage/
 node_modules/
+nuxt-app/node_modules/
+docker-compose.yml
+nginx/
+docker/

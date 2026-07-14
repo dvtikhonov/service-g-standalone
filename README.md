@@ -1,14 +1,62 @@
-# service-g — To-Do List
+# service-g-standalone — To-Do List
 
-Полноценное приложение **To-Do List**: **Laravel 13 API** + **Nuxt 3** (Vue 3) с авторизацией через **Laravel Sanctum** (cookie + CSRF). Отдельная MySQL-база `service_g_db`. UI и API доступны с одного origin через nginx-gateway: `http://listtodo.localhost:8080`.
+Автономный репозиторий приложения **To-Do List**: **Laravel 13 API** + **Nuxt 3** (Vue 3) + **nginx** + **Redis** + **внутренний MySQL**. Авторизация — **Laravel Sanctum** (cookie + CSRF).
+
+После `docker compose up` UI: [http://listtodo.localhost:8080](http://listtodo.localhost:8080) — без ручной настройки БД и без создания пользователей.
 
 | Документ | Назначение |
 |---|---|
-| [корневой README](../README.md) | Docker, gateway, CI/CD, общая инфраструктура |
 | [OpenAPI 3.0](docs/openapi.yaml) | Контракт API (auth + tasks) |
-| [service-d/README.md](../service-d/README.md) | Референс Sanctum SPA/API (похожий flow, Vue SPA вместо Nuxt) |
+| [scripts/sync-from-parent.sh](scripts/sync-from-parent.sh) | Подтянуть `service-g/` из монорепо |
+| [scripts/sync-to-parent.md](scripts/sync-to-parent.md) | Обратный sync в exampleProjectSail |
 
-Порты по умолчанию: Laravel API **8088** (`SERVICE_G_PORT`), Nuxt **3000** (`SERVICE_G_NUXT_PORT`), gateway **8080**.
+Порты: gateway **8080**, Laravel **8088**, Nuxt **3000**. MySQL наружу не публикуется (только сеть compose).
+
+### DEMO-вход (сразу после compose up)
+
+| Email | Пароль | Роль |
+|---|---|---|
+| `admin@example.com` | `password` | admin |
+| `user@example.com` | `password` | user |
+
+MySQL (DEMO only, не для production): root / `secret`, БД `service_g_db`. Регистрация через UI для демо не обязательна.
+
+---
+
+## Быстрый старт (DEMO)
+
+```bash
+# клон
+git clone https://github.com/dvtikhonov/service-g-standalone.git
+cd service-g-standalone
+
+# hosts (один раз)
+# 127.0.0.1 listtodo.localhost
+
+docker compose up --build
+```
+
+Entrypoint сам дождётся MySQL, применит миграции и при `DEMO_SEED=true` засеет пользователей. Откройте [http://listtodo.localhost:8080](http://listtodo.localhost:8080) и войдите как `admin@example.com` / `password`.
+
+Шаблон окружения: [`.env.example`](.env.example) (публичные DEMO-дефолты). Compose подхватывает его через `env_file`; отдельный `.env` для первого запуска не обязателен.
+
+Остановка: `docker compose down`. Данные MySQL — в volume `service-g-mysql-data`.
+
+---
+
+## Синхронизация с монорепо
+
+Каноничный поток: **разработка в этом репозитории**; периодический sync; в монорепо правки `service-g/` — точечно или через обратный subtree.
+
+**Из родителя → сюда:**
+
+```bash
+./scripts/sync-from-parent.sh /path/to/exampleProjectSail
+```
+
+**Отсюда → родитель** (команды в монорепо) — см. [`scripts/sync-to-parent.md`](scripts/sync-to-parent.md) или `./scripts/push-to-parent.sh`.
+
+При sync вручную сохраняйте инфраструктуру каждого репо: в standalone — Dockerfile/compose с внутренним MySQL; в монорепо — пути `service-g/` и внешний MySQL / gateway. Не коммитьте не-DEMO секреты.
 
 ---
 
@@ -38,18 +86,18 @@ flowchart LR
     NuxtRoutes["/ → Nuxt 3"]
     ApiRoutes["/api/* /sanctum/* → Laravel"]
   end
-  Laravel["service-g :8088"]
-  Nuxt["service-g-nuxt :3000"]
-  MySQL["внешний MySQL service_g_db"]
+  Laravel["app :8088"]
+  Nuxt["nuxt :3000"]
+  MySQL["mysql :3306 service_g_db"]
+  Redis["redis"]
   NuxtRoutes --> Nuxt
   ApiRoutes --> Laravel
   Nuxt -->|"credentials + CSRF"| Laravel
   Laravel --> MySQL
+  Laravel --> Redis
 ```
 
-Один origin `listtodo.localhost:8080` — Sanctum cookies работают без CORS-прокси: nginx направляет `/` в Nuxt, `/api/` и `/sanctum/` — в Laravel.
-
-Конфигурация gateway: `nginx-gateway/nginx.conf` (server block `listtodo.localhost`).
+Один origin `listtodo.localhost:8080` — Sanctum cookies без CORS-прокси: nginx (`nginx/nginx.conf`) направляет `/` в Nuxt, `/api/` и `/sanctum/` — в Laravel.
 
 ### Sanctum flow в Nuxt
 
@@ -90,186 +138,38 @@ Middleware `middleware/auth.ts` перенаправляет неавториз�
 
 ---
 
-## Быстрый старт (локально)
+## Разработка и тесты
 
-Предварительно создайте БД `service_g_db` (см. [§1](#1-база-данных)).
+Сервисы compose: `app`, `nuxt`, `gateway`, `redis`, `mysql`.
 
-```bash
-cp service-g/.env.example service-g/.env
-# задайте DB_PASSWORD в service-g/.env
-docker compose up -d service-g service-g-nuxt gateway
-docker compose exec service-g php artisan db:seed
-```
+При старте `app` entrypoint (`docker-entrypoint.sh`):
 
-Добавьте в `/etc/hosts` (Linux/WSL):
+1. ждёт healthy MySQL;
+2. `composer install` при отсутствии `vendor/`;
+3. `key:generate`, если нет ключа;
+4. `migrate --force`;
+5. `db:seed --force` при `DEMO_SEED=true` (по умолчанию в compose).
 
-```text
-127.0.0.1 listtodo.localhost
-```
-
-Откройте UI: [http://listtodo.localhost:8080](http://listtodo.localhost:8080)
-
-Для отладки API без Nuxt (Blade-формы Sanctum): [http://localhost:8088/login](http://localhost:8088/login)
-
-### 1. База данных
-
-Для local / production — отдельная MySQL-база (не `sail_db`):
-
-| Окружение | База |
+| Окружение | БД |
 |---|---|
-| local / production | `service_g_db` (внешний MySQL) |
-| PHPUnit / CI | SQLite `:memory:` (внешний MySQL не нужен) |
+| Docker DEMO | внутренний MySQL `service_g_db` (`DB_HOST=mysql`, пароль `secret`) |
+| PHPUnit | SQLite `:memory:` (`phpunit.xml`) |
+| Тестовая MySQL (опционально) | `service_g_db_testing` через `docker/mysql/init` |
 
-Создайте во **внешнем MySQL** на хосте (контейнеры подключаются через `host.docker.internal`):
-
-```sql
-CREATE DATABASE service_g_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
-
-Тесты backend используют SQLite `:memory:` — настройка в `phpunit.xml` (`DB_CONNECTION=sqlite`, `DB_DATABASE=:memory:`). Trait `RefreshDatabase` применяет миграции в памяти при каждом прогоне; отдельную тестовую MySQL-базу создавать не нужно.
-
-### 2. Окружение
-
-Скопируйте шаблон и задайте пароль MySQL, совпадающий с вашим локальным сервером:
+Полезные команды:
 
 ```bash
-cp service-g/.env.example service-g/.env
+docker compose exec app php artisan migrate
+docker compose exec app php artisan db:seed
+docker compose exec app php artisan migrate:fresh --seed
+docker compose exec app php artisan test --env=testing
+docker compose exec nuxt npm run test
+docker compose exec nuxt npm run build
 ```
 
-Ключевые переменные в `service-g/.env`:
+Исходники Nuxt: `nuxt-app/`. `NUXT_PUBLIC_API_BASE` пустой — same-origin `/api` через gateway.
 
-```env
-APP_NAME=service-g
-APP_URL=http://listtodo.localhost:8080
-FRONTEND_URL=http://listtodo.localhost:8080
-
-DB_CONNECTION=mysql
-DB_HOST=host.docker.internal
-DB_PORT=3306
-DB_DATABASE=service_g_db
-DB_USERNAME=root
-DB_PASSWORD=<your-local-password>
-
-SESSION_DRIVER=database
-
-SANCTUM_STATEFUL_DOMAINS=localhost:3000,localhost:8088,listtodo.localhost,listtodo.localhost:8080,__SANCTUM_CURRENT_REQUEST_HOST__
-CORS_ALLOWED_ORIGINS=http://localhost:3000,http://listtodo.localhost:8080,http://listtodo.localhost
-```
-
-| Переменная | Описание |
-|---|---|
-| `DB_PASSWORD` | Пароль root MySQL на хосте. В `docker-compose.yml` для `service-g` есть override `SERVICE_G_DB_PASSWORD` (по умолчанию `12345678AS`) — значение в `.env` должно совпадать с реальным паролем |
-| `SANCTUM_STATEFUL_DOMAINS` | Домены для cookie-based API. Плейсхолдер `__SANCTUM_CURRENT_REQUEST_HOST__` подставляет `Host` запроса динамически |
-| `NUXT_PUBLIC_API_BASE` | Задаётся в `docker-compose.yml` для `service-g-nuxt` как пустая строка — same-origin `/api` через gateway |
-
-### 3. Зависимости PHP
-
-Каталог `vendor/` не в git и монтируется с хоста (`./service-g/vendor` → `/var/www/html/vendor`).
-
-При первом `docker compose up service-g` entrypoint (`docker-entrypoint.sh`) сам выполнит `composer install`, если нет `vendor/autoload.php`.
-
-Опционально — установить зависимости до запуска:
-
-```bash
-docker compose run --rm --no-deps --entrypoint composer service-g install --no-interaction --prefer-dist --no-progress
-```
-
-### 4. Запуск
-
-Из корня репозитория:
-
-```bash
-docker compose up -d service-g service-g-nuxt gateway
-```
-
-При старте контейнера `service-g` entrypoint автоматически:
-
-1. создаёт каталоги `storage/` и `bootstrap/cache`;
-2. выполняет `composer install`, если нет `vendor/autoload.php`;
-3. генерирует `APP_KEY` в `.env`, если ключ ещё не задан (`php artisan key:generate --force`);
-4. применяет миграции (`php artisan migrate --force`).
-
-Контейнер `service-g-nuxt` при старте выполняет `npm ci` (если `node_modules` неполные) и запускает `npm run dev` на порту `3000`.
-
-Порты: Laravel **8088** → внутренний `:8000`, Nuxt **3000**, gateway **8080**.
-
-### 5. Миграции
-
-Миграции применяются **автоматически** при каждом старте `service-g` (см. `docker-entrypoint.sh`).
-
-Ручной запуск (после изменения миграций):
-
-```bash
-docker compose exec service-g php artisan migrate
-```
-
-Схема включает таблицы: `users` (+ колонка `role`), `tasks`, `sessions`, `personal_access_tokens`, `cache`, `jobs`.
-
-### 6. Сиды (тестовые данные)
-
-Сидер **не** запускается entrypoint'ом — выполните вручную после первого запуска:
-
-```bash
-docker compose exec service-g php artisan db:seed
-```
-
-`DatabaseSeeder` создаёт:
-
-- пользователя `admin@example.com` (роль `admin`);
-- пользователя `user@example.com` (роль `user`);
-- по 5–10 случайных задач для каждого (через фабрики).
-
-Повторное заполнение с очисткой БД (разрушающая операция):
-
-```bash
-docker compose exec service-g php artisan migrate:fresh --seed
-```
-
-### 7. Тестовые пользователи (после `db:seed`)
-
-| Email | Пароль | Роль |
-|---|---|---|
-| `admin@example.com` | `password` | `admin` — видит все задачи, редактирует и удаляет только свои |
-| `user@example.com` | `password` | `user` — только свои задачи |
-
-Пароль `password` задаётся в `database/factories/UserFactory.php` (`Hash::make('password')`).
-
-Регистрация через `POST /api/auth/register` или UI `/login?register=1` доступна для локальной разработки; для демо достаточно seeded users.
-
-### 8. Frontend (разработка)
-
-В Docker dev-сервер Nuxt поднимается автоматически (`service-g-nuxt` → `npm run dev`). Исходники: `service-g/nuxt-app/`.
-
-Сборка production-ассетов (опционально, для проверки `nuxt build`):
-
-```bash
-docker compose exec service-g-nuxt npm ci
-docker compose exec service-g-nuxt npm run build
-```
-
-`NUXT_PUBLIC_API_BASE` пустой — запросы идут same-origin через gateway.
-
-### 9. Тесты
-
-**Backend** (SQLite `:memory:`, миграции через `RefreshDatabase` — пароль MySQL и `TEST_DB_PASSWORD` не нужны):
-
-```bash
-./scripts/test-services.sh service-g
-```
-
-Альтернатива внутри контейнера:
-
-```bash
-docker compose exec service-g php artisan test --env=testing
-```
-
-**Frontend** (Vitest):
-
-```bash
-docker compose exec service-g-nuxt npm run test
-```
-
-В CI: `npm run test` для `service-g/nuxt-app` в job `frontend-build`; backend — `./scripts/test-services.sh all` в job `backend-tests`.
+Отладка API без Nuxt: [http://localhost:8088/login](http://localhost:8088/login).
 
 #### Laravel API — Unit-тесты
 
@@ -410,7 +310,7 @@ GET /sanctum/csrf-cookie
 
 **Когда JWT был бы уместен:** мобильное приложение без cookie, публичный API для сторонних клиентов, несколько несвязанных origin без общего домена, единый SSO через `main-app` с передачей Bearer в downstream-сервисы.
 
-В этом сервисе клиент использует **Sanctum stateful** (session cookie), не Bearer token — см. также [Laravel Sanctum SPA Authentication](https://laravel.com/docs/sanctum#spa-authentication) и референс [service-d/README.md](../service-d/README.md).
+В этом сервисе клиент использует **Sanctum stateful** (session cookie), не Bearer token — см. [Laravel Sanctum SPA Authentication](https://laravel.com/docs/sanctum#spa-authentication).
 
 | Метод | Путь | Тело запроса | Ответ | Auth |
 |---|---|---|---|---|
@@ -519,7 +419,7 @@ REST: `Route::apiResource('tasks', TaskController::class)` за middleware `auth
 ## Структура каталогов
 
 ```
-service-g/
+.
 ├── app/
 │   ├── Contracts/              # DI-контракты (Auth, Task, Session, RateLimiter)
 │   ├── DTO/
@@ -552,7 +452,14 @@ service-g/
 │   ├── factories/
 │   ├── migrations/
 │   └── seeders/DatabaseSeeder.php
-├── docker-entrypoint.sh          # composer / key:generate / migrate при старте
+├── docker-compose.yml            # app, nuxt, gateway, redis, mysql (DEMO)
+├── docker-entrypoint.sh          # wait MySQL / composer / migrate / DEMO seed
+├── Dockerfile
+├── nginx/                        # gateway listtodo.localhost
+├── scripts/
+│   ├── sync-from-parent.sh
+│   ├── sync-to-parent.md
+│   └── push-to-parent.sh
 ├── docs/openapi.yaml
 ├── nuxt-app/
 │   ├── assets/css/main.css
@@ -585,10 +492,9 @@ service-g/
 
 ### Инфраструктура и запуск
 
-- [x] `docker compose up -d service-g service-g-nuxt gateway` — UI на `listtodo.localhost:8080`
-- [x] Entrypoint `service-g`: `composer install`, `key:generate`, `migrate --force` при старте
-- [x] `php artisan db:seed` — admin/user и задачи (вручную после первого запуска)
-- [x] Тестовые пользователи `admin@example.com` / `user@example.com` (пароль `password`)
+- [x] `docker compose up --build` — UI на `listtodo.localhost:8080` без ручной настройки БД
+- [x] Entrypoint `app`: wait MySQL, `composer install`, `key:generate`, `migrate --force`, DEMO seed
+- [x] DEMO-пользователи `admin@example.com` / `user@example.com` (пароль `password`) сразу после up
 
 ### Backend
 
@@ -599,7 +505,7 @@ service-g/
 - [x] Фильтр `status`, поиск `search`, сортировка, пагинация
 - [x] Коды ошибок: `401`, `403`, `404`, `422`
 - [x] Feature-тесты `TaskApiTest`, `AuthApiTest` на SQLite `:memory:`
-- [x] `./scripts/test-services.sh service-g` — green
+- [x] `docker compose exec app php artisan test --env=testing` — green
 
 ### Frontend (Nuxt)
 
@@ -608,7 +514,7 @@ service-g/
 - [x] Пагинация (backend meta + UI prev/next)
 - [x] Edit/delete активны только для владельца; у admin на чужих задачах кнопки видны, но disabled
 - [x] Ошибки 401/403/422 отображаются в UI
-- [x] `npm run test` (Vitest) — green; шаг в CI для `service-g/nuxt-app`
+- [x] `npm run test` (Vitest) — green (`docker compose exec nuxt npm run test`)
 
 ### Документация
 
@@ -625,31 +531,9 @@ service-g/
 
 ---
 
-## Production (VPS)
-
-1. Создайте БД `service_g_db` на хостовом MySQL VPS (см. корневой [README.md](../README.md), раздел про `SERVICE_G_DB_*`).
-2. DNS: A-запись `listtodo.<VPS_DOMAIN>` → IP VPS (для sslip.io отдельная запись не нужна).
-3. SSL: `scripts/vps-nginx-ssl.sh` (расширяет сертификат для `listtodo.*` вместе с `yandexmaps.*` и `urlshort.*`).
-4. Обновить `service-g/.env`:
-
-```env
-APP_URL=https://listtodo.<VPS_DOMAIN>
-FRONTEND_URL=https://listtodo.<VPS_DOMAIN>
-APP_ENV=production
-APP_DEBUG=false
-
-SANCTUM_STATEFUL_DOMAINS=listtodo.<VPS_DOMAIN>,__SANCTUM_CURRENT_REQUEST_HOST__
-CORS_ALLOWED_ORIGINS=https://listtodo.<VPS_DOMAIN>
-```
-
-5. Поднять контейнеры: `docker compose up -d service-g service-g-nuxt gateway` (с overlay `docker-compose.prod.yml`).
-
-Деплой через GitHub Actions: [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) — `composer install` для `service-g` и параметр `run_migrations=true` для миграций `service_g_db`.
-
----
-
 ## Полезные ссылки
 
 - [Laravel Sanctum SPA Authentication](https://laravel.com/docs/sanctum#spa-authentication)
 - [Nuxt 3 Documentation](https://nuxt.com/docs)
 - [OpenAPI Specification](https://swagger.io/specification/)
+- Репозиторий: https://github.com/dvtikhonov/service-g-standalone
